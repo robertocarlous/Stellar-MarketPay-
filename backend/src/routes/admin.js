@@ -1,6 +1,7 @@
 /**
  * src/routes/admin.js
  * Admin-only moderation routes — protected by JWT role=admin check.
+ * IP allowlist enforced by adminIpAllowlist middleware on /api/admin/*.
  */
 "use strict";
 
