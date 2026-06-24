@@ -10,6 +10,7 @@ const pool = require("../db/pool");
 const { verifyJWT, requireAdminRole, requireAdmin2FA } = require("../middleware/auth");
 const { updateJobStatus } = require("../services/jobService");
 const { logContractInteraction } = require("../services/contractAuditService");
+const { clearLockout } = require("../services/authLockoutService");
 
 // Helper: log admin action
 async function logAdminAction({ action, adminAddress, targetId, targetType, details }) {
@@ -414,6 +415,30 @@ router.post("/jobs/:jobId/reactivate", verifyJWT, requireAdminRole, requireAdmin
     });
 
     res.json({ success: true, data: rows[0] });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// ── POST /api/admin/unlock-account — manually clear auth lockout ───────────────
+router.post("/unlock-account", verifyJWT, requireAdminRole, requireAdmin2FA, async (req, res, next) => {
+  try {
+    const { publicKey } = req.body;
+    if (!publicKey || !/^G[A-Z0-9]{55}$/.test(publicKey)) {
+      return res.status(400).json({ error: "Valid publicKey is required" });
+    }
+
+    await clearLockout(publicKey);
+
+    await logAdminAction({
+      action: "unlock_account",
+      adminAddress: req.user.publicKey,
+      targetId: publicKey,
+      targetType: "account",
+      details: { reason: "Manual auth lockout reset" },
+    });
+
+    res.json({ success: true, message: "Account unlocked" });
   } catch (e) {
     next(e);
   }

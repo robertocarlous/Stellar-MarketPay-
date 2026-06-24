@@ -2,7 +2,7 @@
 
 const express = require("express");
 const request = require("supertest");
-const { createRateLimiter } = require("./rateLimiter");
+const { createRateLimiter, setRetryAfter } = require("./rateLimiter");
 
 function buildTestApp(maxRequests = 3) {
   const app = express();
@@ -85,5 +85,19 @@ describe("rate limiter IP handling", () => {
       .set("X-Forwarded-For", "203.0.113.10");
 
     expect(third.status).toBe(429);
+  });
+});
+
+describe("setRetryAfter", () => {
+  it("sets Retry-After as a whole number of seconds", async () => {
+    const app = express();
+    app.get("/locked", (req, res) => {
+      setRetryAfter(res, 90.2);
+      res.status(423).json({ error: "locked" });
+    });
+
+    const res = await request(app).get("/locked");
+    expect(res.status).toBe(423);
+    expect(res.headers["retry-after"]).toBe("91");
   });
 });

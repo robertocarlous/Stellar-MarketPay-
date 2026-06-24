@@ -14,7 +14,7 @@ const createRateLimiter = (maxRequests, windowMinutes) => {
     legacyHeaders: true,
     keyGenerator: (req) => getClientIp(req),
     handler: (req, res) => {
-      res.set("Retry-After", Math.ceil(windowMinutes * 60));
+      setRetryAfter(res, windowMinutes * 60);
       return res.status(429).json({
         message: "Too many requests — please wait before trying again",
       });
@@ -22,4 +22,8 @@ const createRateLimiter = (maxRequests, windowMinutes) => {
   });
 };
 
-module.exports = { createRateLimiter };
+function setRetryAfter(res, seconds) {
+  res.set("Retry-After", String(Math.max(1, Math.ceil(seconds))));
+}
+
+module.exports = { createRateLimiter, setRetryAfter };

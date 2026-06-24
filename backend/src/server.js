@@ -186,6 +186,16 @@ const priceAlertService = new PriceAlertService({
   },
 });
 
+app.locals.sendAuthLockoutEmail = async ({ to, subject, text }) => {
+  if (!smtpTransport || !to) return;
+  await smtpTransport.sendMail({
+    from: process.env.SMTP_FROM || process.env.SMTP_USER,
+    to,
+    subject,
+    text,
+  });
+};
+
 app.locals.indexerService = indexerService;
 app.locals.broadcastRealtime = broadcastRealtime;
 

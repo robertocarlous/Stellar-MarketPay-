@@ -41,6 +41,16 @@ jest.mock("../routes/notifications", () => {
   return router;
 });
 
+jest.mock("../services/authLockoutService", () => ({
+  isAccountLocked: jest.fn().mockResolvedValue({ locked: false, retryAfter: 0 }),
+  recordFailedAttempt: jest.fn().mockResolvedValue({ locked: false, attempts: 0, retryAfter: 0 }),
+  clearAuthFailures: jest.fn().mockResolvedValue(undefined),
+  clearLockout: jest.fn().mockResolvedValue(true),
+  extractAccountFromTransaction: jest.fn().mockReturnValue(null),
+}));
+
+const authLockoutService = require("../services/authLockoutService");
+
 const { Utils, Keypair } = require("@stellar/stellar-sdk");
 
 jest.mock("@stellar/stellar-sdk", () => {
@@ -74,6 +84,13 @@ describe("SEP-10 Authentication Flow", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     delete process.env.ADMIN_WALLET_ADDRESSES;
+    authLockoutService.isAccountLocked.mockResolvedValue({ locked: false, retryAfter: 0 });
+    authLockoutService.recordFailedAttempt.mockResolvedValue({
+      locked: false,
+      attempts: 0,
+      retryAfter: 0,
+    });
+    authLockoutService.extractAccountFromTransaction.mockReturnValue(null);
   });
 
   describe("GET /api/auth — generate challenge", () => {
@@ -114,6 +131,9 @@ describe("SEP-10 Authentication Flow", () => {
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       expect(res.body).toHaveProperty("token");
+      expect(authLockoutService.clearAuthFailures).toHaveBeenCalledWith(
+        TEST_KEYPAIR.publicKey(),
+      );
 
       const decoded = jwt.verify(res.body.token, process.env.JWT_SECRET);
       expect(decoded.publicKey).toBe(TEST_KEYPAIR.publicKey());
@@ -174,6 +194,9 @@ describe("SEP-10 Authentication Flow", () => {
       Utils.verifyChallengeTx.mockImplementation(() => {
         throw new Error("Invalid challenge signature");
       });
+      authLockoutService.extractAccountFromTransaction.mockReturnValue(
+        TEST_KEYPAIR.publicKey(),
+      );
 
       const res = await request(app)
         .post("/api/auth")
@@ -181,6 +204,48 @@ describe("SEP-10 Authentication Flow", () => {
 
       expect(res.status).toBe(401);
       expect(res.body.error).toContain("Invalid challenge signature");
+      expect(authLockoutService.recordFailedAttempt).toHaveBeenCalledWith(
+        TEST_KEYPAIR.publicKey(),
+        expect.any(Object),
+      );
+    });
+
+    it("returns 423 Locked with Retry-After when account is locked", async () => {
+      authLockoutService.isAccountLocked.mockResolvedValue({
+        locked: true,
+        retryAfter: 1800,
+      });
+
+      const res = await request(app)
+        .get("/api/auth")
+        .query({ account: TEST_KEYPAIR.publicKey() });
+
+      expect(res.status).toBe(423);
+      expect(res.headers["retry-after"]).toBe("1800");
+      expect(res.body.error).toMatch(/temporarily locked/i);
+      expect(Utils.buildChallengeTx).not.toHaveBeenCalled();
+    });
+
+    it("returns 423 on the 10th failed auth attempt", async () => {
+      Utils.verifyChallengeTx.mockImplementation(() => {
+        throw new Error("Invalid challenge signature");
+      });
+      authLockoutService.extractAccountFromTransaction.mockReturnValue(
+        TEST_KEYPAIR.publicKey(),
+      );
+      authLockoutService.recordFailedAttempt.mockResolvedValue({
+        locked: true,
+        attempts: 10,
+        retryAfter: 1800,
+      });
+
+      const res = await request(app)
+        .post("/api/auth")
+        .send({ transaction: "TAMPERED_TRANSACTION_XDR" });
+
+      expect(res.status).toBe(423);
+      expect(res.headers["retry-after"]).toBe("1800");
+      expect(res.body.error).toMatch(/temporarily locked/i);
     });
 
     it("expired challenge: returns 401 for old challenge", async () => {

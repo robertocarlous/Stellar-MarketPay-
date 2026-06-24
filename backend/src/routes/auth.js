@@ -7,6 +7,13 @@ const { Utils, Keypair } = require("@stellar/stellar-sdk");
 const { ensureAdminProfile, get2FAStatus } = require("../services/twoFactorService");
 const pool = require("../db/pool");
 const {
+  clearAuthFailures,
+  extractAccountFromTransaction,
+  isAccountLocked,
+  recordFailedAttempt,
+} = require("../services/authLockoutService");
+const { setRetryAfter } = require("../middleware/rateLimiter");
+const {
   clearAuthCookies,
   getRefreshTokenFromRequest,
   issueTokenPair,
@@ -30,6 +37,18 @@ const HOME_DOMAIN = process.env.HOME_DOMAIN || "localhost:4000";
 const NETWORK_PASSPHRASE = process.env.STELLAR_NETWORK === "mainnet" 
   ? "Public Global Stellar Network ; September 2015" 
   : "Test SDF Network ; September 2015";
+
+function sendAccountLocked(res, retryAfter) {
+  setRetryAfter(res, retryAfter);
+  return res.status(423).json({
+    error: "Account temporarily locked due to too many failed authentication attempts",
+  });
+}
+
+function getLockoutEmailSender(req) {
+  const transport = req.app?.locals?.sendAuthLockoutEmail;
+  return typeof transport === "function" ? transport : undefined;
+}
 
 /**
  * @swagger
@@ -63,11 +82,16 @@ const NETWORK_PASSPHRASE = process.env.STELLAR_NETWORK === "mainnet"
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
-router.get("/", (req, res) => {
+router.get("/", async (req, res) => {
   try {
     const accountId = req.query.account;
     if (!accountId) {
       return res.status(400).json({ error: "Missing account parameter" });
+    }
+
+    const lockStatus = await isAccountLocked(accountId);
+    if (lockStatus.locked) {
+      return sendAccountLocked(res, lockStatus.retryAfter);
     }
 
     const serverKeypair = getServerKeypair();
@@ -132,10 +156,20 @@ router.get("/", (req, res) => {
  *               $ref: '#/components/schemas/Error'
  */
 router.post("/", async (req, res) => {
+  const sendEmail = getLockoutEmailSender(req);
+
   try {
     const { transaction } = req.body;
     if (!transaction) {
       return res.status(400).json({ error: "Missing transaction in request body" });
+    }
+
+    const candidateAccount = extractAccountFromTransaction(transaction, NETWORK_PASSPHRASE);
+    if (candidateAccount) {
+      const lockStatus = await isAccountLocked(candidateAccount);
+      if (lockStatus.locked) {
+        return sendAccountLocked(res, lockStatus.retryAfter);
+      }
     }
 
     const serverKeypair = getServerKeypair();
@@ -146,6 +180,8 @@ router.post("/", async (req, res) => {
       HOME_DOMAIN,
       "" // webAuthEndpoint is optional or typically HOME_DOMAIN if not specified differently
     );
+
+    await clearAuthFailures(accountId);
 
     const adminAddresses = (process.env.ADMIN_WALLET_ADDRESSES || "")
       .split(",")
@@ -178,6 +214,17 @@ router.post("/", async (req, res) => {
     setAuthCookies(res, accessToken, refreshToken);
     res.json({ success: true, token: accessToken });
   } catch (e) {
+    const failedAccount =
+      extractAccountFromTransaction(req.body?.transaction, NETWORK_PASSPHRASE) ||
+      null;
+
+    if (failedAccount) {
+      const failureResult = await recordFailedAttempt(failedAccount, { sendEmail });
+      if (failureResult.locked) {
+        return sendAccountLocked(res, failureResult.retryAfter);
+      }
+    }
+
     res.status(401).json({ error: "Unauthorized: " + e.message });
   }
 });
