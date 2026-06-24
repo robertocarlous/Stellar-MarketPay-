@@ -436,12 +436,14 @@ async function listJobs({
   const minRating = parseFloat(min_client_rating);
   if (!Number.isNaN(minRating)) {
     params.push(minRating);
+    const ratingIdx = params.length;
     conditions.push(
-      `EXISTS (
-         SELECT 1 FROM profiles p
-         WHERE p.public_key = jobs.client_address
-           AND COALESCE(p.rating, 0) >= $${params.length}
-       )`,
+      "EXISTS (" +
+        "SELECT 1 FROM profiles p" +
+        " WHERE p.public_key = jobs.client_address" +
+        " AND COALESCE(p.rating, 0) >= $" +
+        ratingIdx +
+        ")",
     );
   }
 
@@ -475,20 +477,20 @@ async function listJobs({
 
   if (search) {
     const normalizedSearch = String(search).trim().toLowerCase();
-    const tsQuery = normalizedSearch
-      .split(/\s+/)
-      .filter(Boolean)
-      .join(" & ");
-    params.push(tsQuery || normalizedSearch);
+    params.push(normalizedSearch);
     const tsIdx = params.length;
-    params.push(`%${normalizedSearch}%`);
+    params.push("%" + normalizedSearch + "%");
     const likeIdx = params.length;
     conditions.push(
-      `(
-        job_search_vector @@ to_tsquery('simple', $${tsIdx})
-        OR LOWER(title) LIKE $${likeIdx}
-        OR LOWER(description) LIKE $${likeIdx}
-      )`,
+      "(" +
+        "job_search_vector @@ plainto_tsquery('simple', $" +
+        tsIdx +
+        ")" +
+        " OR LOWER(title) LIKE $" +
+        likeIdx +
+        " OR LOWER(description) LIKE $" +
+        likeIdx +
+        ")",
     );
   }
 
@@ -496,12 +498,14 @@ async function listJobs({
     params.push(viewerAddress);
     const viewerIdx = params.length;
     conditions.push(
-      `(visibility = 'public'
-        OR client_address = $${viewerIdx}
-        OR (visibility = 'invite_only' AND EXISTS (
-          SELECT 1 FROM job_invitations ji
-          WHERE ji.job_id = jobs.id AND ji.freelancer_address = $${viewerIdx}
-        )))`,
+      "(visibility = 'public'" +
+        " OR client_address = $" +
+        viewerIdx +
+        " OR (visibility = 'invite_only' AND EXISTS (" +
+        "SELECT 1 FROM job_invitations ji" +
+        " WHERE ji.job_id = jobs.id AND ji.freelancer_address = $" +
+        viewerIdx +
+        ")))",
     );
   } else {
     conditions.push("visibility = 'public'");
@@ -517,14 +521,18 @@ async function listJobs({
     );
   }
 
-  const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+  const whereClause = conditions.length ? "WHERE " + conditions.join(" AND ") : "";
 
   params.push(limit);
+  const limitPlaceholder = "$" + params.length;
 
   const { rows } = await pool.query(
-    `SELECT * FROM jobs ${where} ORDER BY
-       CASE WHEN boosted = true AND (boosted_until IS NULL OR boosted_until > NOW()) THEN 0 ELSE 1 END,
-       created_at DESC, id DESC LIMIT $${params.length}`,
+    "SELECT * FROM jobs " +
+      whereClause +
+      " ORDER BY" +
+      " CASE WHEN boosted = true AND (boosted_until IS NULL OR boosted_until > NOW()) THEN 0 ELSE 1 END," +
+      " created_at DESC, id DESC LIMIT " +
+      limitPlaceholder,
     params,
   );
 

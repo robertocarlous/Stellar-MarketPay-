@@ -102,10 +102,11 @@ class PriceAlertService {
   }
 
   async handleTrigger(pref, kind, currentPriceUsd, threshold) {
-    const field = kind === "min" ? "last_min_alert_at" : "last_max_alert_at";
-    await pool.query(`UPDATE price_alert_preferences SET ${field} = NOW(), updated_at = NOW() WHERE freelancer_address = $1`, [
-      pref.freelancer_address,
-    ]);
+    const updateSql =
+      kind === "min"
+        ? "UPDATE price_alert_preferences SET last_min_alert_at = NOW(), updated_at = NOW() WHERE freelancer_address = $1"
+        : "UPDATE price_alert_preferences SET last_max_alert_at = NOW(), updated_at = NOW() WHERE freelancer_address = $1";
+    await pool.query(updateSql, [pref.freelancer_address]);
 
     this.broadcast("price:alert", {
       recipientAddress: pref.freelancer_address,

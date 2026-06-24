@@ -78,10 +78,9 @@ async function updateTemplate({ id, freelancerAddress, name, content }) {
   }
 
   const { rows } = await pool.query(
-    `UPDATE proposal_templates
-     SET ${fields.join(", ")}, updated_at = NOW()
-     WHERE id = $1 AND freelancer_address = $2
-     RETURNING *`,
+    "UPDATE proposal_templates SET " +
+      fields.join(", ") +
+      ", updated_at = NOW() WHERE id = $1 AND freelancer_address = $2 RETURNING *",
     params
   );
   if (!rows.length) {

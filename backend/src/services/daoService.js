@@ -41,18 +41,18 @@ async function listProposals({ status } = {}) {
     params.push(status);
     conditions.push(`p.status = $${params.length}`);
   }
-  const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+  const whereClause = conditions.length ? "WHERE " + conditions.join(" AND ") : "";
 
   const { rows } = await pool.query(
-    `SELECT p.*,
-       COALESCE(SUM(v.weight) FILTER (WHERE v.support = true), 0) AS votes_for,
-       COALESCE(SUM(v.weight) FILTER (WHERE v.support = false), 0) AS votes_against,
-       (COALESCE(SUM(v.weight), 0) >= 100) AS quorum_reached
-     FROM dao_proposals p
-     LEFT JOIN dao_votes v ON v.proposal_id = p.id
-     ${where}
-     GROUP BY p.id
-     ORDER BY p.created_at DESC`,
+    "SELECT p.*," +
+      " COALESCE(SUM(v.weight) FILTER (WHERE v.support = true), 0) AS votes_for," +
+      " COALESCE(SUM(v.weight) FILTER (WHERE v.support = false), 0) AS votes_against," +
+      " (COALESCE(SUM(v.weight), 0) >= 100) AS quorum_reached" +
+      " FROM dao_proposals p" +
+      " LEFT JOIN dao_votes v ON v.proposal_id = p.id" +
+      whereClause +
+      " GROUP BY p.id" +
+      " ORDER BY p.created_at DESC",
     params,
   );
   return rows.map(rowToProposal);

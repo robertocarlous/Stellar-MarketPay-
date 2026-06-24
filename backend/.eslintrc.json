@@ -9,6 +9,15 @@
     "ecmaVersion": "latest",
     "sourceType": "script"
   },
+  "rules": {
+    "no-restricted-syntax": [
+      "error",
+      {
+        "selector": "TemplateLiteral[expressions.length>0]:matches(TemplateElement[value.raw=/\\b(SELECT|INSERT|UPDATE|DELETE|FROM|WHERE|JOIN|UNION|DROP|ALTER)\\b/i])",
+        "message": "Do not interpolate values into SQL template literals. Use parameterized pg queries ($1, $2) and string concatenation for static SQL fragments only."
+      }
+    ]
+  },
   "overrides": [
     {
       "files": [

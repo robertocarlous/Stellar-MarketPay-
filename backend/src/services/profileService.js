@@ -460,9 +460,13 @@ async function listProfiles({ role, availability, search, limit = 50 } = {}) {
   const safeLimit = Number.isInteger(limit) ? Math.min(Math.max(limit, 1), 100) : 50;
   values.push(safeLimit);
 
-  const whereClause = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+  const whereClause = conditions.length ? "WHERE " + conditions.join(" AND ") : "";
+  const limitPlaceholder = "$" + idx;
   const { rows } = await pool.query(
-    `SELECT * FROM profiles ${whereClause} ORDER BY updated_at DESC LIMIT $${idx}`,
+    "SELECT * FROM profiles " +
+      whereClause +
+      " ORDER BY updated_at DESC LIMIT " +
+      limitPlaceholder,
     values,
   );
 

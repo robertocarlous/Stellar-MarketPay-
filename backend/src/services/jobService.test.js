@@ -135,6 +135,34 @@ describe("jobService", () => {
         frontendJobs.every((job) => job.category === "Frontend Development"),
       ).toBe(true);
     });
+
+    it("returns safely for malicious search input without DB errors", async () => {
+      const maliciousPayloads = [
+        "'; DROP TABLE jobs; --",
+        "1' OR '1'='1",
+        "UNION SELECT password FROM users--",
+        "Robert'); DROP TABLE jobs;--",
+        "%%' OR 1=1 --",
+        "(::",
+      ];
+
+      for (const search of maliciousPayloads) {
+        await expect(listJobs({ search, status: "open" })).resolves.toEqual(
+          expect.objectContaining({
+            jobs: expect.any(Array),
+          }),
+        );
+      }
+
+      const searchCalls = pool.query.mock.calls.filter(([sql]) =>
+        String(sql).includes("FROM jobs"),
+      );
+      expect(searchCalls.length).toBeGreaterThan(0);
+      for (const [sql, params] of searchCalls) {
+        expect(sql).not.toMatch(/DROP TABLE|OR '1'='1|UNION SELECT/i);
+        expect(Array.isArray(params)).toBe(true);
+      }
+    });
   });
 
   describe("listJobsByClient and updateJobStatus", () => {
